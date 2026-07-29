@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>カフェ売上分析レポート | 何が売上を動かすのか</title>
+<meta name="description" content="カフェの日次売上データを統計分析し、売上に影響する要因を明らかにするレポート">
+<link rel="stylesheet" href="css/style.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<header class="hero">
+  <div class="container">
+    <p class="eyebrow">売上分析レポート</p>
+    <h1>何が、カフェの売上を動かしているのか。</h1>
+    <p class="lead">2026年1月〜6月の日次データ(176日分)をもとに、客数・気温・天気・曜日・SNSキャンペーンが売上に与える影響を重回帰分析で定量評価しました。</p>
+    <div class="hero-stats">
+      <div class="hero-stat">
+        <span class="num">97.4<small>%</small></span>
+        <span class="label">売上のばらつきを説明<br>(重回帰モデルR²)</span>
+      </div>
+      <div class="hero-stat">
+        <span class="num">600<small>円</small></span>
+        <span class="label">客数が1人増えると<br>売上はこれだけ増える</span>
+      </div>
+      <div class="hero-stat">
+        <span class="num">+26.7<small>人</small></span>
+        <span class="label">SNSキャンペーンが<br>1日で呼び込む客数</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<nav class="tocnav">
+  <div class="container">
+    <a href="#summary">要約</a>
+    <a href="#data">データ概要</a>
+    <a href="#drivers">売上の要因</a>
+    <a href="#customers">客数の要因</a>
+    <a href="#model">回帰モデル</a>
+    <a href="#actions">示唆・提案</a>
+  </div>
+</nav>
+
+<main class="container">
+
+  <section id="summary" class="card">
+    <h2>1. 要約</h2>
+    <ul class="findings">
+      <li><strong>売上を決めているのはほぼ「客数」1本。</strong> 客数と売上の相関係数は r = 0.985 と非常に強く、重回帰でも客数1人あたり約600円の売上寄与が確認できた(p &lt; 0.001)。</li>
+      <li><strong>気温は「客数」を通じて間接的に売上を押し上げる。</strong> 気温が1℃上がると来店客数は平均+1.13人(p &lt; 0.001)。売上への直接効果も残るが(+79円/℃)、影響の主経路は「暖かい→人が来る→売れる」。</li>
+      <li><strong>天気(雨・くもり・晴れ)は客数に強く影響するが、売上モデルでは客数を制御すると有意ではなくなる。</strong> 雨の日は晴れの日より客数が平均29.2人少ない(p &lt; 0.001)。天気の影響も「客数」を経由している。</li>
+      <li><strong>週末(土日)は客数が大きく伸びる(+35.1人、p &lt; 0.001)一方、客単価はやや低下する傾向。</strong> 売上モデルでは客数を制御した後、週末ダミーの係数はわずかにマイナス(-1,530円、p = 0.029)。同じ客数でも週末は客単価が低めの構成になっている可能性がある。</li>
+      <li><strong>SNSキャンペーンは売上を直接動かすのではなく、客数を増やすことで売上を押し上げている。</strong> SNSキャンペーン実施日は客数が平均+26.7人(p &lt; 0.001)。客数を制御した売上モデルではSNSの直接効果は有意でない(p = 0.77)ため、「集客施策」として機能していると解釈できる。</li>
+    </ul>
+  </section>
+
+  <section id="data" class="card">
+    <h2>2. データ概要とクレンジング</h2>
+    <p>提供された<code>cafe_sales.csv</code>は176日分の記録。分析にあたり、以下の前処理を行った。</p>
+    <table class="clean-table">
+      <tbody>
+        <tr><th>元データ件数</th><td id="n-raw">-</td></tr>
+        <tr><th>重複行の除去</th><td id="n-dup">- (同一日付の完全重複行を1件削除)</td></tr>
+        <tr><th>欠損値(売上金額)</th><td id="n-missing">- 件を分析対象から除外</td></tr>
+        <tr><th>異常値</th><td id="n-outlier">-</td></tr>
+        <tr><th>分析に使用したデータ件数</th><td id="n-used">-</td></tr>
+      </tbody>
+    </table>
+    <p class="note">※ 2026-03-25の売上「435,500円」は、客数77人・前後日の同水準日と比較して客単価が約5,600円/人相当となり明らかな入力誤り(桁ずれ)と判断し、分析対象から除外した。実務データでは今後、売上入力時のレンジチェックを推奨する。</p>
+
+    <div class="stat-grid">
+      <div class="stat-box">
+        <span class="stat-label">平均売上</span>
+        <span class="stat-value" id="mean-sales">-</span>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">平均客数</span>
+        <span class="stat-value" id="mean-cust">-</span>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">平均客単価</span>
+        <span class="stat-value" id="mean-unit">-</span>
+      </div>
+      <div class="stat-box">
+        <span class="stat-label">平均最高気温</span>
+        <span class="stat-value" id="mean-temp">-</span>
+      </div>
+    </div>
+
+    <div class="chart-wrap">
+      <h3>日次売上・客数の推移</h3>
+      <canvas id="chart-timeseries" height="90"></canvas>
+    </div>
+  </section>
+
+  <section id="drivers" class="card">
+    <h2>3. 売上を動かす要因</h2>
+
+    <h3>3-1. 客数と売上の関係(最重要ドライバー)</h3>
+    <p>客数と売上金額の相関は <strong>r = 0.985</strong>。ほぼ一直線の関係にあり、客単価(約556円/人)がおおむね安定していることを示している。</p>
+    <div class="chart-wrap">
+      <canvas id="chart-scatter-cust-sales" height="90"></canvas>
+    </div>
+
+    <h3>3-2. 曜日別の売上・客数</h3>
+    <p>土日は平日と比べて客数・売上とも明確に高い。特に土曜は平均客数123.2人、日曜は120.1人と、平日平均(約85人)より4割前後多い。</p>
+    <div class="chart-wrap">
+      <canvas id="chart-weekday" height="100"></canvas>
+    </div>
+
+    <h3>3-3. 天気別の売上・客数</h3>
+    <p>晴れ・くもり・雨の順で客数・売上とも段階的に低下する。雨の日は晴れの日より客数が平均23人以上少ない。</p>
+    <div class="chart-wrap">
+      <canvas id="chart-weather" height="100"></canvas>
+    </div>
+
+    <h3>3-4. SNSキャンペーンの効果</h3>
+    <p>SNSキャンペーン実施日は非実施日に比べ、客数・売上ともに大きく上回る。ただし後述の回帰分析の通り、この効果は主に「客数を増やす」ことを通じて実現している。</p>
+    <div class="chart-wrap">
+      <canvas id="chart-sns" height="100"></canvas>
+    </div>
+  </section>
+
+  <section id="customers" class="card">
+    <h2>4. 客数はなぜ増減するのか</h2>
+    <p>売上の9割以上を客数が説明する以上、「何が客数を動かすか」を理解することが売上向上の近道になる。気温との関係を見る。</p>
+    <div class="chart-wrap">
+      <canvas id="chart-scatter-temp-cust" height="90"></canvas>
+    </div>
+    <p>気温と客数の相関は r = 0.304 で、正の関係はあるものの単独ではやや弱い。天気・曜日・SNSキャンペーンを組み合わせた回帰モデル(下記)では、これらの要因を合わせて客数の分散の73.7%を説明できる。</p>
+  </section>
+
+  <section id="model" class="card">
+    <h2>5. 回帰分析の詳細</h2>
+
+    <h3>5-1. モデル1:売上金額を説明する</h3>
+    <p><code>売上金額 ~ 客数 + 最高気温 + 天気 + 週末フラグ + SNSキャンペーン</code></p>
+    <p class="r2-line">決定係数(自由度調整済みR²) = <strong>0.973</strong></p>
+    <div class="table-wrap">
+      <table class="coef-table" id="table-model1">
+        <thead><tr><th>説明変数</th><th>係数</th><th>p値</th><th>有意性</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="note">客数と最高気温は統計的に有意(p &lt; 0.05)。天気・週末・SNSは客数を制御すると単独の説明力は弱まり、週末フラグのみ弱い有意性(p = 0.029、マイナス方向)が残る。</p>
+
+    <h3>5-2. モデル2:客数を説明する</h3>
+    <p><code>客数 ~ 最高気温 + 天気 + 週末フラグ + SNSキャンペーン</code></p>
+    <p class="r2-line">決定係数(自由度調整済みR²) = <strong>0.737</strong></p>
+    <div class="table-wrap">
+      <table class="coef-table" id="table-model2">
+        <thead><tr><th>説明変数</th><th>係数</th><th>p値</th><th>有意性</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="note">全ての変数が統計的に有意(p &lt; 0.01)。天気・週末・気温・SNSキャンペーンはいずれも来店客数を左右する実質的な要因であることがわかる。</p>
+
+    <h3>5-3. 標準化係数で見る「効き目」の大きさ</h3>
+    <p>単位の異なる変数を比較できるよう標準化した係数(モデル1)。値が大きいほど売上への影響力(標準偏差1単位あたりの影響)が大きい。</p>
+    <div class="chart-wrap">
+      <canvas id="chart-stdcoef" height="100"></canvas>
+    </div>
+  </section>
+
+  <section id="actions" class="card">
+    <h2>6. 示唆と提案</h2>
+    <ol class="actions">
+      <li><strong>集客(客数)に直結する施策を最優先に。</strong>客単価はほぼ一定(556円前後)で安定しているため、売上を伸ばす最も確実な方法は客数を増やすこと。</li>
+      <li><strong>SNSキャンペーンは客数+26.7人/日の効果があり、有効な集客施策として継続・拡大の価値がある。</strong>ただし今回のデータではSNS実施日数が少なく(全体の一部)、実施頻度を増やして効果を検証することを推奨。</li>
+      <li><strong>天候リスクへの備え。</strong>雨天時は客数が大きく落ち込む(晴れ比 -29人)。雨天時限定のテイクアウト割引・デリバリー連携など、天候による客数減を緩和する施策が有効な可能性がある。</li>
+      <li><strong>平日の客数底上げが伸びしろ。</strong>平日は土日より客数が約35〜40人少ない。平日ランチセットやモーニング施策など、平日特化の集客施策を検討する余地がある。</li>
+      <li><strong>週末の客単価をやや高める工夫。</strong>週末は客数が多い一方、客単価がわずかに低い傾向がある。セット販売や高単価メニューの訴求を土日に強化することで、客数増加分をより効率よく売上に変換できる可能性がある。</li>
+    </ol>
+    <p class="caveat">※ 本分析は約半年間・171日分の観測データに基づく相関・回帰分析であり、因果関係を厳密に証明するものではない。特にSNSキャンペーンの実施日数が少ないため、効果の推定には幅がある点に留意が必要。</p>
+  </section>
+
+  <footer class="footer">
+    <p>Cafe Sales Analysis Report — 客数×気温×天気×曜日×SNSキャンペーンが売上に与える影響の統計分析</p>
+  </footer>
+
+</main>
+
+<script src="js/data.js"></script>
+<script src="js/charts.js"></script>
+</body>
+</html>
